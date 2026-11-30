@@ -34,7 +34,7 @@ def _print_json(data: Any) -> None:
 
 def cmd_auth(args: argparse.Namespace, cfg: AppConfig) -> int:
     if args.auth_action == "login":
-        login_google_oauth(cfg)
+        login_google_oauth(cfg, open_browser=not getattr(args, "no_browser", False))
         print(f"✅ Google OAuth 2.0 授权成功，token 已保存至：{cfg.token_file}")
         return 0
 
@@ -441,6 +441,7 @@ def build_parser() -> argparse.ArgumentParser:
     # auth
     p_auth = sub.add_parser("auth", help="管理并检查 Google / Bing 认证状态")
     p_auth.add_argument("auth_action", choices=["login", "check"])
+    p_auth.add_argument("--no-browser", action="store_true", help="仅打印授权链接不自动拉起默认浏览器（适合指定 Profile 授权）")
 
     # sites
     p_sites = sub.add_parser("sites", help="查看或自动同步多站点配置")

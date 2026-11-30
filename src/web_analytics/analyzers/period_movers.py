@@ -68,9 +68,12 @@ def analyze_period_movers(ctx: AnalysisContext) -> AnalysisResult:
             f"优先排查掉量最大页面 {worst['target']}（点击 {worst['clicks_delta']:+d} / 展示 {worst['impressions_delta']:+d}），"
             "检查是否改过标题、丢失收录或出现 SERP 竞争对手。"
         )
-    if rising:
+    if rising and rising[0]["clicks_delta"] > 0:
         best = rising[0]
         recs.append(f"放大起量势头：{best['target']} 本周期点击 {best['clicks_delta']:+d}，可围绕该页衍生关联内链与长尾词。")
+    elif rising and rising[0]["impressions_delta"] >= 20:
+        best = rising[0]
+        recs.append(f"新曝光起量：{best['target']} 本周期展示 {best['impressions_delta']:+d}（尚未出点击），可顺手优化标题吸引首批点击。")
 
     return AnalysisResult(
         analyzer_id="period_movers",

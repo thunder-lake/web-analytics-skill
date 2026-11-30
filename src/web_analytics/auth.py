@@ -93,7 +93,7 @@ def _save_oauth_token(cfg: AppConfig, creds: OAuthCredentials) -> None:
     cfg.token_file.write_text(creds.to_json(), encoding="utf-8")
 
 
-def login_google_oauth(cfg: AppConfig) -> OAuthCredentials:
+def login_google_oauth(cfg: AppConfig, *, open_browser: bool = True) -> OAuthCredentials:
     """主动拉起本地浏览器执行一次 OAuth 2.0 桌面端登录并落盘 token.json。"""
     if not cfg.client_secret_file.is_file():
         raise AuthError(
@@ -105,7 +105,7 @@ def login_google_oauth(cfg: AppConfig) -> OAuthCredentials:
             f"  4. 保存到 {cfg.client_secret_file}"
         )
     flow = InstalledAppFlow.from_client_secrets_file(str(cfg.client_secret_file), GOOGLE_SCOPES)
-    creds = flow.run_local_server(port=0)
+    creds = flow.run_local_server(port=0, open_browser=open_browser)
     _save_oauth_token(cfg, creds)
     return creds
 

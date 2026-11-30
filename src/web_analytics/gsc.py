@@ -1,7 +1,7 @@
 """
-[INPUT]: 依赖 googleapiclient.discovery 与 auth.get_google_credentials / config.AppConfig
+[INPUT]: 依赖 urllib.parse 与 google.auth.transport.requests.AuthorizedSession / auth.get_google_credentials
 [OUTPUT]: 对外提供 GscClient 与 GscSnapshot，支持多站枚举、自动分页、多维交叉、环比、Sitemap 与 URL 抽查
-[POS]: Google Search Console 官方 API 取数引擎，替代低效网页分页并提供多维交叉数据
+[POS]: Google Search Console REST API 取数引擎，原生走 requests 栈（完整支持系统代理与多线程并发）
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
 
@@ -10,15 +10,19 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
-from googleapiclient.discovery import build
+from google.auth.transport.requests import AuthorizedSession
 
 from .auth import get_google_credentials
 from .config import AppConfig
 
 # ==============================================================================
-# 数据结构定义
+# 常量与数据结构
 # ==============================================================================
+
+GSC_WEBMASTERS_BASE = "https://searchconsole.googleapis.com/webmasters/v3"
+GSC_INSPECT_URL = "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
 
 
 @dataclass
@@ -48,22 +52,32 @@ class GscSnapshot:
 
 
 # ==============================================================================
-# GSC 客户端实现
+# GSC 客户端实现（原生 requests / AuthorizedSession，完整支持 HTTP/HTTPS 代理）
 # ==============================================================================
 
 
 class GscClient:
-    """Google Search Console API v1 客户端封装。"""
+    """Google Search Console REST API 客户端封装。"""
 
-    def __init__(self, cfg: AppConfig, auth_mode: str = "", service: Any = None) -> None:
+    def __init__(self, cfg: AppConfig, auth_mode: str = "", session: Any = None) -> None:
         self.cfg = cfg
-        if service is not None:
-            self._service = service
+        if session is not None:
+            self._session = session
             self.auth_mode_used = "injected"
         else:
             res = get_google_credentials(cfg, mode_override=auth_mode, allow_interactive=False)
             self.auth_mode_used = res.mode_used
-            self._service = build("searchconsole", "v1", credentials=res.credentials, cache_discovery=False)
+            self._session = AuthorizedSession(res.credentials)
+
+    def _get(self, url: str) -> dict[str, Any]:
+        resp = self._session.get(url, timeout=30)
+        resp.raise_for_status()
+        return resp.json()
+
+    def _post(self, url: str, payload: dict[str, Any]) -> dict[str, Any]:
+        resp = self._session.post(url, json=payload, timeout=30)
+        resp.raise_for_status()
+        return resp.json()
 
     # --------------------------------------------------------------------------
     # 站点列表与日期探测
@@ -71,7 +85,7 @@ class GscClient:
 
     def list_sites(self) -> list[dict[str, str]]:
         """返回当前 Google 凭证可访问的全部 GSC 资源列表。"""
-        resp = self._service.sites().list().execute()
+        resp = self._get(f"{GSC_WEBMASTERS_BASE}/sites")
         entries = resp.get("siteEntry") or []
         return [
             {
@@ -116,6 +130,7 @@ class GscClient:
         collected: list[dict[str, Any]] = []
         start_row = 0
         page_size = min(25000, max(1, max_rows))
+        endpoint = f"{GSC_WEBMASTERS_BASE}/sites/{quote(site_url, safe='')}/searchAnalytics/query"
 
         while len(collected) < max_rows:
             batch_limit = min(page_size, max_rows - len(collected))
@@ -128,7 +143,7 @@ class GscClient:
                 "type": search_type,
                 "dataState": "all" if fresh else "final",
             }
-            resp = self._service.searchanalytics().query(siteUrl=site_url, body=body).execute()
+            resp = self._post(endpoint, body)
             raw_rows = resp.get("rows") or []
             if not raw_rows:
                 break
@@ -249,7 +264,8 @@ class GscClient:
 
     def list_sitemaps(self, site_url: str) -> list[dict[str, Any]]:
         """列出站点的 Sitemap 提交数、已编入索引数及错误/警告数。"""
-        resp = self._service.sitemaps().list(siteUrl=site_url).execute()
+        url = f"{GSC_WEBMASTERS_BASE}/sites/{quote(site_url, safe='')}/sitemaps"
+        resp = self._get(url)
         items: list[dict[str, Any]] = []
         for sm in resp.get("sitemap") or []:
             submitted = sum(int(c.get("submitted") or 0) for c in (sm.get("contents") or []))
@@ -275,7 +291,7 @@ class GscClient:
             "siteUrl": site_url,
             "languageCode": language_code,
         }
-        resp = self._service.urlInspection().index().inspect(body=body).execute()
+        resp = self._post(GSC_INSPECT_URL, body)
         result = (resp.get("inspectionResult") or {}).get("indexStatusResult") or {}
         return {
             "url": inspection_url,

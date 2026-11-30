@@ -1,5 +1,5 @@
 # web-analytics-skill - 多站 SEO 数据引擎与 AI Agent 技能
-Python 3.11+ + google-api-python-client + google-auth + requests + PyYAML + pytest
+Python 3.11+ + google-auth + google-auth-oauthlib + requests[socks] + PyYAML + pytest
 
 <directory>
 src/web_analytics/ - 核心取数客户端、双模式认证、双轨导出与 CLI 编排 (1子目录: analyzers/)
