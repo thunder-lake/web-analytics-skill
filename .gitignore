@@ -1,14 +1,28 @@
-# Environment variables
-.env
-
-# Authentication tokens
-token.json
-google_analytics_token.json
-client_secret.json
-
-# Python
+# Python & virtualenv
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .venv/
 venv/
-env/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Local secrets & credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+config.yaml
+sites.yaml
+*client_secret*.json
+*service_account*.json
+*token*.json
+*.pem
+*.key
+
+# Local exports & OS artifacts
+exports/
+.DS_Store
+Thumbs.db

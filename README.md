@@ -1,144 +1,152 @@
-# Web Analytics Agent Skill
+# web-analytics-skill
 
-<p align="center">
-  <img src="https://www.gstatic.com/images/branding/product/1x/search_console_64dp.png" alt="Google Search Console" height="24" /> <strong>Google Search Console</strong><br><br>
-  <img src="https://www.gstatic.com/analytics-suite/header/suite/v2/ic_analytics.svg" alt="Google Analytics" height="24" /> <strong>Google Analytics 4</strong><br><br>
-  <img src="https://upload.wikimedia.org/wikipedia/commons/e/e9/Bing_logo.svg" alt="Bing Webmaster Tools" height="24" /> <strong>Bing Webmaster</strong>
-</p>
+> 基于 [SeoToolkit/web-analytics-agent-skill](https://github.com/SeoToolkit/web-analytics-agent-skill) 深度重构升级的 **多站 SEO 数据引擎 & AI Agent Skill**（由 `thunder-lake` 维护）。
 
-[English](./README.md) | [简体中文](./README.zh-CN.md) | [繁體中文](./README.zh-TW.md) | [日本語](./README.ja.md)
+对接 **Google Search Console (GSC)**、**Bing Webmaster Tools** 与 **Google Analytics 4 (GA4)** 官方 API，专为多站点矩阵与 AI Agent 自动化 SEO 诊断设计。
 
+---
 
-A powerful **Agent Skill** and **Python Automation Tool** designed to provide a 360-degree view of your website's search performance. By seamlessly integrating the APIs of **Google Search Console (GSC)**, **Google Analytics 4 (GA4)**, and **Bing Webmaster Tools**, this project empowers your AI Agents (or CI/CD pipelines) to autonomously perform deep **SEO automation**, **traffic diagnosis**, and **cross-platform keyword research**.
+## 核心升级亮点（对比原版）
 
-**Keywords**: `seo-agent`, `ai-seo`, `web-analytics`, `ga4`, `google-analytics`, `google-search-console`, `agent-skill`, `mcp-server`
+| 能力 | 原版脚本 | `web-analytics-skill` v2.0 |
+|---|---|---|
+| **多站点支持** | `.env` 写死单站 | `sites sync` 自动枚举并合并 GSC + Bing 全部站点，`report --all` 并发巡检全站群 |
+| **Google 认证** | 仅 OAuth 2.0（测试态 7 天过期即断） | **OAuth 2.0 + Service Account 双模式**：默认 OAuth 一键通吃全站，刷新失效自动无感切 Service Account 兜底 |
+| **GSC 数据完整度** | 仅总盘 + Top 3 查询词 | 自动翻页突破 1,000 行（至 25,000+ 行），拉齐日趋势、全量词/页/国家/设备、**`query×page×country×device` 四维交叉表**、周期环比、Sitemap 状态与单 URL 收录抽查 |
+| **Bing Webmaster** | 缺少 `.env` 加载、仅词/页 | 自动多站枚举、修复微软 `/Date(...)/` 日期窗口对齐，补齐 **日趋势 (`GetRankAndTrafficStats`)**、**抓取监控 (`GetCrawlStats`)** 与 **CLI 关键词搜索量调研** |
+| **GA4 联动** | 未配置直接报错退出 | 优雅可选跳过；已配站点自动补充 **Organic Search 自然着陆页跳出率与停留时长** |
+| **SEO 诊断引擎** | 无（仅打印原始文本） | **插件化可扩展诊断引擎**：内置 6 大规则 + 支持 `config.yaml` 调参 + `~/.config/web-analytics/analyzers/*.py` 热加载自定义规则 |
+| **安全与工程化** | 密钥放仓库目录、路径易错位 | 凭证统一隔离在 `~/.config/web-analytics/`，支持 `uv` 安装为全局 `web-analytics` CLI，双轨输出 Markdown + JSON/CSV |
 
-## 📥 How to Install (Installation)
-For most mainstream AI Agents (such as Cursor, Cline, Claude Code, Antigravity, etc.), the simplest and recommended way is to **directly share this repository URL with the AI** and let it autonomously read and mount this skill.
+---
 
-**You can simply copy and paste this prompt to your AI assistant:**
-> "Please read and install this AI Agent Skill: https://github.com/SeoToolkit/web-analytics-agent-skill . Read the `SKILL.md` file carefully to understand how to use it."
+## 一、快速安装
 
-Alternatively, if your AI assistant supports reading skills directly from the workspace, simply clone it into your project:
+本机已装 `uv`（推荐，一行装成全局可编辑 CLI，代码改动实时生效）：
+
 ```bash
-git clone https://github.com/SeoToolkit/web-analytics-agent-skill.git .skills/web-analytics-agent-skill
+git clone https://github.com/thunder-lake/web-analytics-skill.git
+cd web-analytics-skill
+uv tool install --editable .
 ```
 
-## 📊 Example Reports
+验证安装：
 
-| Google Search Console | Google Analytics 4 | Bing Webmaster Tools |
-| :---: | :---: | :---: |
-| <img src="./assets/demo1.png" alt="Google Search Console Report"> | <img src="./assets/demo2.png" alt="Google Analytics 4 Report"> | <img src="./assets/demo3.png" alt="Bing Webmaster Tools Report"> |
+```bash
+web-analytics --version
+web-analytics analyzers list
+```
 
-## 🛠️ Features
-- **Google Search Console**: Fetch indexing and keyword ranking data, clicks, and impressions.
-- **Google Analytics 4 (GA4)**: Track actual user sessions, bounce rates, and traffic sources.
-- **Bing Webmaster Tools**: Pull search stats directly from Bing for cross-engine comparison.
+> 若使用常规 Python venv：`python3 -m venv .venv && source .venv/bin/activate && pip install -e .`
 
-## 📦 Prerequisites & Environment
-1. Clone the repository, create a virtual environment, and install dependencies:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
+---
+
+## 二、凭证配置（一次性完成，安全隔离在 `~/.config/web-analytics/`）
+
+初始化配置目录：
+
+```bash
+mkdir -p ~/.config/web-analytics/analyzers
+cp .env.example ~/.config/web-analytics/.env
+cp config.example.yaml ~/.config/web-analytics/config.yaml
+```
+
+### 1. Google 凭证（OAuth 2.0 主力 + Service Account 兜底）
+
+#### A. OAuth 2.0 桌面端（推荐先配：一次登录通吃账号下所有站）
+1. 进入 [Google Cloud Console](https://console.cloud.google.com/) 创建或选择一个项目。
+2. 在 **API 和服务 → 库** 中启用：
+   - **Google Search Console API**
+   - **Google Analytics Data API**（如使用 GA4）
+3. 配置 **OAuth 同意屏幕**：选择外部（External），将你的 Google 账号邮箱加入测试用户（如果希望长期不触发 7 天过期，可在同意屏幕将应用状态切换为“发布”，或在下面同时配好 Service Account 兜底）。
+4. 进入 **凭据 → + 创建凭据 → OAuth 客户端 ID**，类型选择 **桌面应用 (Desktop app)**，下载 JSON 保存为：
+   ```text
+   ~/.config/web-analytics/client_secret.json
    ```
-2. Copy `.env.example` to `.env` and proceed to configure the channels you need.
+5. 执行一次登录：
+   ```bash
+   web-analytics auth login
+   ```
 
-### Channel 1: Bing Webmaster Tools
-- **Auth Method**: API Key (Manual)
-- **Setup Steps**:
-  1. Go to [Bing Webmaster Tools](https://www.bing.com/webmasters/).
-  2. Click the Gear icon (Settings) -> API Access -> API Key.
-  3. Generate and copy the API key.
-- **Environment Variables** (`.env`):
-  - `BING_API_KEY`: Your copied API Key.
-  - `BING_SITE_URL`: Your Bing verified domain (e.g., `https://example.com`).
+#### B. Service Account 服务账号（强烈建议同时配齐：永不过期自动兜底）
+1. 在同一个 GCP 项目进入 **IAM 与管理 → 服务账号 → 创建服务账号**，生成 JSON 密钥并保存为：
+   ```text
+   ~/.config/web-analytics/service_account.json
+   ```
+2. 复制 JSON 里的 `client_email`（形如 `xxx@project.iam.gserviceaccount.com`），添加到 GSC 站点的「设置 → 用户和权限 → 添加用户（受限权限即可）」（以及 GA4 的「查看者」）。
+3. 当 `WEB_ANALYTICS_AUTH_MODE=auto`（默认）时：日常优先使用 OAuth 2.0；若 OAuth 7 天过期或刷新失败，自动无感切换到 Service Account，绝不中断任务。也可随时通过 `--auth-mode service_account` 或 `--auth-mode oauth` 强制指定。
 
-### Channel 2: Google Search Console (GSC)
-- **Auth Method**: OAuth 2.0 (Manual `client_secret.json` + Auto Browser Prompt)
-- **Setup Steps**:
-  1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create a project.
-  2. Search for and enable the **Google Search Console API**.
-  3. Configure the "OAuth consent screen" (External type, add your email as a test user).
-  4. Go to "Credentials" -> "+ Create Credentials" -> "OAuth client ID".
-  5. Select "Desktop app", create it, and click download JSON.
-  6. Rename it to `client_secret.json` and place it in the project root directory.
-  7. *(Automated)* The script will pop up a browser for you to log in on its first run.
-  > **💡 Important Note on Permissions**: Make sure the Google account you log in with has read access to your GSC and GA4 properties. You must check the boxes to grant access to Search Console and Analytics data during the popup. If you get a 403 error later, the AI agent will usually catch it and remind you to check your permissions.
-- **Environment Variables** (`.env`):
-  - `GSC_SITE_URL`: Your exact GSC property URL (e.g., `sc-domain:example.com` or `https://example.com/`).
-  - `SITE_LAUNCH_DATE`: (Optional) Your website's launch date for metrics (Format: `YYYY-MM-DD`).
+### 2. Bing Webmaster API Key（30 秒搞定）
+1. 登录 [Bing Webmaster Tools](https://www.bing.com/webmasters/)。
+2. 点击右上角齿轮 **设置 → API 访问 → API 密钥 → 生成**。
+3. 填入 `~/.config/web-analytics/.env` 的 `BING_API_KEY=...`。
 
-### Channel 3: Google Analytics 4 (GA4)
-- **Auth Method**: OAuth 2.0 (Uses the same `client_secret.json` + Auto Browser Prompt)
-- **Setup Steps**:
-  1. In the same Google Cloud project, search for and enable the **Google Analytics Data API**.
-  2. Ensure your `client_secret.json` is in the project root.
-  3. *(Automated)* The script will pop up a browser for you to log in on its first run.
-- **Environment Variables** (`.env`):
-  - `GA4_PROPERTIES`: Your GA4 property ID and label (Format: `PropertyID=Label`, e.g., `123456789=MyWebsite`).
-
-## 📄 Configuration File Examples
-
-Here are the required formats for the files you need to prepare:
-
-### 1. `.env`
-Create this file in the project root:
-```ini
-# Bing Webmaster Tools
-BING_API_KEY=your_bing_api_key_here
-BING_SITE_URL=https://yourdomain.com
-
-# Google Search Console
-GSC_SITE_URL=sc-domain:yourdomain.com
-SITE_LAUNCH_DATE=2024-01-01
-
-# Google Analytics 4
-GA4_PROPERTIES=123456789=yourdomain.com
-```
-
-### 2. `client_secret.json`
-This is the file downloaded directly from Google Cloud Console. It should look like this (do not change its structure):
-```json
-{
-  "installed": {
-    "client_id": "YOUR_CLIENT_ID.apps.googleusercontent.com",
-    "project_id": "your-project-id",
-    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-    "token_uri": "https://oauth2.googleapis.com/token",
-    "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
-    "client_secret": "YOUR_CLIENT_SECRET",
-    "redirect_uris": ["http://localhost"]
-  }
-}
-```
-
-## 🚀 Usage / Agent Instructions
-Instruct your AI agent to run the unified execution script. This script automatically handles virtual environment setup, dependencies, and runs all analysis tools sequentially:
+### 3. 检查状态 & 自动同步全部站点
 ```bash
-./run_all.sh
+web-analytics auth check
+web-analytics sites sync
+web-analytics sites list
 ```
-Or you can run individual scripts manually:
-- `scripts/auth_google.py`: A dedicated script to handle Google OAuth 2.0 authorization. Running this explicitly generates the `token.json` file. *(Note: Other scripts will automatically call this flow if the token is missing, so running this manually is optional).*
-- `scripts/analyze_gsc.py`: Fetches Google Search Console data.
-- `scripts/ga4_both.py`: Fetches Google Analytics 4 data.
-- `scripts/bing_webmaster.py`: Fetches Bing Webmaster Tools data.
+
+---
+
+## 三、常用命令速查
 
 ```bash
-source .venv/bin/activate
-python3 scripts/auth_google.py
+# 单站深度诊断（GSC + Bing + GA4 联动 + 环比 + 导出完整 CSV/JSON + Markdown 报告）
+web-analytics report --site 7dstest.app --days 28 --compare
+
+# 全站群一键并发巡检（输出红黑榜总览）
+web-analytics report --all --days 7 --compare
+
+# 拉取包含近 24h 未完全结算的新鲜数据
+web-analytics report --site 7dstest.app --days 7 --fresh
+
+# 只运行指定诊断规则
+web-analytics report --site 7dstest.app --analyzers ctr_opportunity,locale_breakdown
+
+# 抽查单条 URL 的实时收录状态与 Canonical
+web-analytics gsc inspect --site 7dstest.app --url https://7dstest.app/ru/test-7-dobrodetelei
+
+# 查询 Bing 官方关键词搜索量
+web-analytics bing keyword "7 deadly sins test" --country us --language en-US
 ```
 
-## 🤖 Supported AI Agents
-Because this skill is built as a standard CLI tool outputting structured text, it is supported out-of-the-box by any AI agent with shell execution capabilities:
-- **Claude Code** (Anthropic's CLI agent)
-- **Antigravity** (Google DeepMind's agent)
-- **Cursor & Windsurf** (IDE-based agents)
-- **Open Interpreter**
-- **Codex-based Agents & Copilot**
-- Any custom agent built with LangChain, AutoGen, or CrewAI
+---
 
-## 💬 Example Prompts for AI Agents
-You can paste these directly into Claude, ChatGPT, or your custom Agent:
-- *"Run the unified analytics script `./run_all.sh` to check my Google Search Console and GA4 data for the last 7 days, then write a summary report."*
-- *"Execute the web analytics skill, compare my Bing search traffic with Google's, and tell me which keywords are performing better on Bing."*
+## 四、可扩展 SEO 诊断引擎（如何持续迭代新规则）
+
+所有诊断规则都围绕统一的 `AnalysisContext`（输入）与 `AnalysisResult`（输出）契约编写，支持 **3 种零痛点扩展方式**：
+
+1. **免代码调参**：直接在 `~/.config/web-analytics/config.yaml` 的 `analyzers.params` 下修改任意规则的阈值（如 `min_impressions`、`max_position`、`benchmark_ratio`），或通过 `enabled` / `disabled` 开关规则。
+2. **外部热加载自定义规则（无需改仓库代码）**：
+   ```bash
+   # 自动在 ~/.config/web-analytics/analyzers/ 下生成规则模板
+   web-analytics analyzers scaffold keyword_cannibalization
+   ```
+   编辑生成的 Python 文件后，下次运行 `web-analytics report` 或 `analyzers list` 会**自动发现并生效**。
+3. **沉淀为内置规则**：把验证好用的自定义规则直接移入 `src/web_analytics/analyzers/` 并在 `analyzers/__init__.py` 导入即可随仓库发布给全团队。
+
+### 内置 6 大诊断规则
+
+| 顺序 | 规则 ID | 说明 |
+|---:|---|---|
+| 10 | `ctr_opportunity` | **CTR 洼地榜**：按排位分桶期望 CTR 基准线，基于 `query×page` 交叉数据精准定位改 TDK 收益最高的页面与词 |
+| 20 | `striking_distance` | **第 2 页冲刺词榜**：筛选排名 8–20 位、曝光充沛的高潜力词与主力落地页 |
+| 30 | `period_movers` | **周期环比异动榜**：对比上一等长周期的总盘变化及暴涨/掉量 Top 页面 |
+| 40 | `locale_breakdown` | **多语种目录汇总**：自动按 `/vi/`、`/ru/`、`/es/` 等语言前缀汇总出海站各语种盘面 |
+| 50 | `cross_engine` | **跨引擎机会与结构**：Google vs Bing 词库套利机会 + GSC 匿名长尾占比 + 移动端/桌面端结构差异 |
+| 60 | `site_health` | **技术健康与进站质量**：GSC Sitemap 报错 + Bing 抓取错误 + GA4 自然搜索高跳出着陆页联动 |
+
+---
+
+## 五、开发与测试
+
+```bash
+uv sync --extra dev
+uv run pytest -v
+```
+
+## License & Attribution
+
+MIT License. Forked and redesigned from [SeoToolkit/web-analytics-agent-skill](https://github.com/SeoToolkit/web-analytics-agent-skill).

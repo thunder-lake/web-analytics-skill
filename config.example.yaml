@@ -1,0 +1,50 @@
+# ==============================================================================
+# web-analytics-skill 多站点映射与分析器配置模板
+# 推荐复制到：~/.config/web-analytics/config.yaml
+# 也可运行 `web-analytics sites sync` 自动发现 GSC & Bing 站点并生成此文件
+# ==============================================================================
+
+defaults:
+  days: 28
+  auth_mode: auto          # auto | oauth | service_account
+  max_rows: 25000          # GSC 单维度最大拉取行数（自动翻页）
+  cross_max_rows: 25000    # GSC query×page×country×device 交叉表最大行数
+  export_dir: ./exports
+
+# 多站点对齐配置：把同一域名在 GSC / Bing / GA4 下的标识绑定到一个短名
+sites:
+  7dstest:
+    gsc: sc-domain:7dstest.app
+    bing: https://7dstest.app/
+    ga4: ""                # 没接 GA4 留空即可，程序自动跳过不报错
+    launch_date: "2026-11-20"
+    # auth_mode: oauth     # 可选：按站点覆盖 Google 认证模式
+
+# 内置 SEO 诊断引擎参数（可按站群阶段随时调优，无需改代码）
+analyzers:
+  # 指定启用的规则列表；留空或省略表示运行全部已注册规则（含 ~/.config/web-analytics/analyzers/ 下的自定义规则）
+  enabled: []
+  disabled: []
+  params:
+    ctr_opportunity:
+      min_impressions: 30
+      max_position: 10.0
+      top_n: 20
+      # 按排位分桶的期望 CTR 基准线（低于基准线 ratio 倍即判为 CTR 洼地）
+      benchmark_ratio: 0.65
+    striking_distance:
+      min_position: 8.0
+      max_position: 20.0
+      min_impressions: 20
+      top_n: 20
+    period_movers:
+      min_base_impressions: 10
+      top_n: 10
+    locale_breakdown:
+      top_n: 20
+    cross_engine:
+      min_impressions: 10
+      top_n: 15
+    site_health:
+      min_organic_sessions: 5
+      high_bounce_rate: 0.70

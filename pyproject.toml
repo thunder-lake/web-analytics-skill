@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "web-analytics-skill"
+version = "2.0.0"
+description = "Multi-site SEO & Web Analytics CLI and Agent Skill for Google Search Console, Bing Webmaster Tools, and GA4 with an extensible diagnostic analyzer engine."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "google-api-python-client>=2.120.0",
+    "google-auth>=2.29.0",
+    "google-auth-oauthlib>=1.2.0",
+    "google-auth-httplib2>=0.2.0",
+    "requests>=2.31.0",
+    "python-dotenv>=1.0.0",
+    "PyYAML>=6.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+web-analytics = "web_analytics.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/web_analytics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
